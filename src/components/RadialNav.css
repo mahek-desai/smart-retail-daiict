@@ -1,0 +1,147 @@
+/* ============================
+   RADIAL NAV
+   ============================ */
+.radial-nav-trigger {
+  position: fixed;
+  bottom: 32px;
+  left: 32px;
+  z-index: 4000;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #ff9a56);
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 32px rgba(255, 107, 53, 0.4);
+  transition: transform 0.3s cubic-bezier(0.4,0,0.2,1), box-shadow 0.3s;
+}
+
+.radial-nav-trigger:hover {
+  transform: scale(1.08);
+  box-shadow: 0 12px 40px rgba(255, 107, 53, 0.55);
+}
+
+.radial-nav-trigger.open {
+  transform: rotate(45deg);
+}
+
+.radial-nav-trigger svg {
+  width: 24px;
+  height: 24px;
+  fill: white;
+  transition: transform 0.3s;
+}
+
+/* Backdrop overlay */
+.radial-nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3999;
+  background: rgba(8, 12, 20, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.radial-nav-backdrop.visible {
+  opacity: 1;
+  pointer-events: all;
+}
+
+/* Menu items container */
+.radial-nav-items {
+  position: fixed;
+  bottom: 32px;
+  left: 32px;
+  z-index: 4001;
+  pointer-events: none;
+}
+
+.radial-nav-items.open {
+  pointer-events: all;
+}
+
+/* Individual menu item */
+.radial-nav-item {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: row-reverse; /* label LEFT of dot — prevents extending into page content */
+  gap: 8px;
+  opacity: 0;
+  transform: scale(0.3);
+  pointer-events: none;
+  cursor: pointer;
+  transition: none;
+}
+
+.radial-nav-item.visible {
+  pointer-events: all;
+}
+
+.radial-nav-item-dot {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  flex-shrink: 0;
+}
+
+.radial-nav-item:hover .radial-nav-item-dot {
+  background: rgba(255, 107, 53, 0.2);
+  border-color: var(--accent);
+  transform: scale(1.12);
+}
+
+.radial-nav-item-label {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  padding: 6px 14px;
+  border-radius: 10px;
+  letter-spacing: 0.03em;
+}
+
+/* Branding in corner when menu open */
+.radial-nav-brand {
+  position: fixed;
+  top: 24px;
+  left: 32px;
+  z-index: 4002;
+  font-family: 'Syne', sans-serif;
+  font-weight: 800;
+  font-size: 1.2rem;
+  color: var(--text-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.radial-nav-brand.visible {
+  opacity: 1;
+}
+
+.radial-nav-brand span {
+  color: var(--accent);
+}

@@ -1,0 +1,17 @@
+{
+  "store_id": "Store123",
+  "aisle": "A1",
+  "shelf_id": "S1",
+  "version": "1.0.0",
+  "effective_from": "2026-04-11T00:00:00Z",
+  "layout": [
+    { "position": 1, "productId": "Arla-Standard-Milk", "facing": 4, "expected_price": 75, "priority_weight": 4 },
+    { "position": 2, "productId": "Arla-Medium-Fat-Milk", "facing": 4, "expected_price": 85, "priority_weight": 4 },
+    { "position": 3, "productId": "Arla-Lactose-Medium-Fat-Milk", "facing": 3, "expected_price": 110, "priority_weight": 4 },
+    { "position": 4, "productId": "Garant-Ecological-Standard-Milk", "facing": 3, "expected_price": 90, "priority_weight": 3 },
+    { "position": 5, "productId": "Garant-Ecological-Medium-Fat-Milk", "facing": 3, "expected_price": 100, "priority_weight": 3 },
+    { "position": 6, "productId": "Oatly-Oat-Milk", "facing": 2, "expected_price": 150, "priority_weight": 3 },
+    { "position": 7, "productId": "Alpro-Soy-Milk", "facing": 2, "expected_price": 120, "priority_weight": 3 },
+    { "position": 8, "productId": "Oatly-Natural-Oatghurt", "facing": 2, "expected_price": 160, "priority_weight": 2 }
+  ]
+}

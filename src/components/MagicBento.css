@@ -1,0 +1,59 @@
+/* ============================
+   MAGIC BENTO — Card Effects
+   ============================ */
+
+/* Border glow effect */
+.magic-bento-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 6px;
+  background: radial-gradient(
+    var(--glow-radius, 200px) circle at var(--glow-x, 50%) var(--glow-y, 50%),
+    rgba(var(--glow-color-rgb, 255, 107, 53), calc(var(--glow-intensity, 0) * 0.8)) 0%,
+    rgba(var(--glow-color-rgb, 255, 107, 53), calc(var(--glow-intensity, 0) * 0.4)) 30%,
+    transparent 60%
+  );
+  border-radius: inherit;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.3s ease;
+  z-index: 1;
+}
+
+.magic-bento-glow:hover::after {
+  opacity: 1;
+}
+
+.magic-bento-glow:hover {
+  box-shadow:
+    0 4px 20px rgba(46, 24, 78, 0.4),
+    0 0 30px rgba(var(--glow-color-rgb, 255, 107, 53), 0.2);
+}
+
+.particle-wrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.particle-wrap:hover {
+  box-shadow:
+    0 4px 20px rgba(46, 24, 78, 0.2),
+    0 0 30px rgba(var(--glow-color-rgb, 255, 107, 53), 0.15);
+}
+
+/* Global spotlight */
+.global-spotlight-el {
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+  z-index: 200 !important;
+  pointer-events: none;
+}

@@ -1,0 +1,17 @@
+{
+  "store_id": "Store123",
+  "aisle": "C1",
+  "shelf_id": "S1",
+  "version": "1.0.0",
+  "effective_from": "2026-04-11T00:00:00Z",
+  "layout": [
+    { "position": 1, "productId": "Mango", "facing": 3, "expected_price": 120, "priority_weight": 4 },
+    { "position": 2, "productId": "Papaya", "facing": 3, "expected_price": 150, "priority_weight": 4 },
+    { "position": 3, "productId": "Avocado", "facing": 3, "expected_price": 80, "priority_weight": 4 },
+    { "position": 4, "productId": "Apple-Braeburn", "facing": 3, "expected_price": 40, "priority_weight": 3 },
+    { "position": 5, "productId": "Apple-Golden-Delicious", "facing": 3, "expected_price": 35, "priority_weight": 3 },
+    { "position": 6, "productId": "Orange", "facing": 3, "expected_price": 35, "priority_weight": 3 },
+    { "position": 7, "productId": "Banana", "facing": 3, "expected_price": 30, "priority_weight": 3 },
+    { "position": 8, "productId": "Kiwi", "facing": 2, "expected_price": 50, "priority_weight": 2 }
+  ]
+}

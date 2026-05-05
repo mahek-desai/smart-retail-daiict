@@ -1,0 +1,17 @@
+{
+  "store_id": "Store123",
+  "aisle": "B2",
+  "shelf_id": "S2",
+  "version": "1.0.0",
+  "effective_from": "2026-04-11T00:00:00Z",
+  "layout": [
+    { "position": 1, "productId": "Apple-Royal-Gala", "facing": 5, "expected_price": 45, "priority_weight": 4 },
+    { "position": 2, "productId": "Apple-Granny-Smith", "facing": 4, "expected_price": 38, "priority_weight": 4 },
+    { "position": 3, "productId": "Apple-Red-Delicious", "facing": 4, "expected_price": 42, "priority_weight": 4 },
+    { "position": 4, "productId": "Banana", "facing": 5, "expected_price": 30, "priority_weight": 3 },
+    { "position": 5, "productId": "Orange", "facing": 4, "expected_price": 35, "priority_weight": 3 },
+    { "position": 6, "productId": "Lemon", "facing": 3, "expected_price": 25, "priority_weight": 2 },
+    { "position": 7, "productId": "Lime", "facing": 3, "expected_price": 30, "priority_weight": 2 },
+    { "position": 8, "productId": "Kiwi", "facing": 2, "expected_price": 50, "priority_weight": 2 }
+  ]
+}

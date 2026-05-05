@@ -1,0 +1,17 @@
+{
+  "store_id": "Store123",
+  "aisle": "A2",
+  "shelf_id": "S2",
+  "version": "1.0.0",
+  "effective_from": "2026-04-11T00:00:00Z",
+  "layout": [
+    { "position": 1, "productId": "Tropicana-Apple-Juice", "facing": 4, "expected_price": 180, "priority_weight": 5 },
+    { "position": 2, "productId": "Tropicana-Mandarin-Morning", "facing": 4, "expected_price": 195, "priority_weight": 5 },
+    { "position": 3, "productId": "Tropicana-Juice-Smooth", "facing": 3, "expected_price": 190, "priority_weight": 4 },
+    { "position": 4, "productId": "Tropicana-Golden-Grapefruit", "facing": 3, "expected_price": 200, "priority_weight": 4 },
+    { "position": 5, "productId": "God-Morgon-Orange-Juice", "facing": 3, "expected_price": 130, "priority_weight": 3 },
+    { "position": 6, "productId": "God-Morgon-Apple-Juice", "facing": 2, "expected_price": 130, "priority_weight": 3 },
+    { "position": 7, "productId": "Bravo-Orange-Juice", "facing": 2, "expected_price": 90, "priority_weight": 2 },
+    { "position": 8, "productId": "Bravo-Apple-Juice", "facing": 2, "expected_price": 90, "priority_weight": 2 }
+  ]
+}

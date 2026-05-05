@@ -1,0 +1,17 @@
+{
+  "store_id": "Store123",
+  "aisle": "B1",
+  "shelf_id": "S1",
+  "version": "1.0.0",
+  "effective_from": "2026-04-11T00:00:00Z",
+  "layout": [
+    { "position": 1, "productId": "Valio-Vanilla-Yoghurt", "facing": 4, "expected_price": 80, "priority_weight": 4 },
+    { "position": 2, "productId": "Yoggi-Vanilla-Yoghurt", "facing": 4, "expected_price": 70, "priority_weight": 4 },
+    { "position": 3, "productId": "Yoggi-Strawberry-Yoghurt", "facing": 4, "expected_price": 70, "priority_weight": 4 },
+    { "position": 4, "productId": "Valio-Gefilus", "facing": 3, "expected_price": 90, "priority_weight": 3 },
+    { "position": 5, "productId": "Arla-Ecological-Sour-Cream", "facing": 3, "expected_price": 65, "priority_weight": 3 },
+    { "position": 6, "productId": "Arla-Sour-Cream", "facing": 3, "expected_price": 55, "priority_weight": 3 },
+    { "position": 7, "productId": "Garant-Sour-Cream", "facing": 2, "expected_price": 50, "priority_weight": 2 },
+    { "position": 8, "productId": "ICA-Sour-Cream", "facing": 2, "expected_price": 45, "priority_weight": 2 }
+  ]
+}

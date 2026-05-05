@@ -1,0 +1,301 @@
+Below is the full build blueprint for **Problem Statement 2: Smart Retail Shelf Intelligence** — refined for **hackathon strength**, **prototype feasibility**, and **real enterprise usefulness**. The direction is based on the current retail shelf AI landscape, where commercial systems already focus on planogram compliance, shelf visibility, and real-time alerts, and research shows YOLOv8-style pipelines are especially strong on dense shelf scenes. 
+
+## 1) Best solution idea
+
+### Title
+
+**SmartShelf AI: Computer Vision + Forecasting Platform for Shelf Compliance and Predictive Replenishment**
+
+### Core promise
+
+Turn normal store cameras into a system that can:
+
+* detect products and shelf gaps,
+* compare the shelf against the intended planogram,
+* predict stockout risk before it happens,
+* trigger fast replenishment alerts,
+* and show everything on a manager dashboard.
+  This directly matches the problem statement’s detection, planogram, forecasting, alerting, and dashboard requirements. 
+
+---
+
+## 2) Optimal tech stack for DAU hackathon
+
+This is the stack I would actually recommend if the goal is to **ship a strong prototype fast** and still look enterprise-ready:
+
+### Computer vision
+
+**PyTorch + Ultralytics YOLOv8 (YOLOv8s or YOLOv8m)**
+Why: in dense retail shelf scenes, YOLOv8 is both fast and accurate, and published shelf-compliance work shows it outperforming Deformable DETR on product detection and shelf detection. YOLOv8n is extremely fast, while YOLOv8s/m is a better balance for small products on shelves. 
+
+### SKU recognition
+
+**Metric-learning retrieval with FAISS** on top of detector crops, plus a small classifier fallback.
+Why: research on shelf monitoring shows a MobileNetV3 + triplet-loss + FAISS style retrieval pipeline is practical and achieves strong top-1 recognition, and a few-shot transformer model can generalize to new products with very few samples. That makes it better than relying only on a closed-set classifier when SKUs change. 
+
+### Planogram engine
+
+**Python rules engine + geometric matching + row alignment**
+Use shelf-row detection, then compare each detected SKU to the expected slot from the planogram JSON. Research-backed systems do exactly this: detect shelves, recognize products, and compare against the digital planogram using an alignment pipeline. 
+
+### Forecasting
+
+**Prophet + LightGBM as the main forecasting pair**
+Why: they are quick to build, easy to debug, and very suitable for hackathons. If you have time, add **TFT** or **N-BEATS** as the advanced model, because cited forecasting work shows TFT and pretrained N-BEATS can outperform LSTM on multivariate forecasting tasks. 
+
+### Backend
+
+**FastAPI + PostgreSQL (JSONB) + Redis Streams**
+
+* FastAPI for API speed and clean integration
+* PostgreSQL for planograms, detections, forecasts, alerts
+* Redis Streams for alert events and fast communication
+
+This is simpler and more stable than adding too many moving parts.
+
+### Frontend
+
+**Streamlit for hackathon prototype**
+
+* fast to build,
+* easy to demo,
+* perfect for dashboards, heatmaps, and image overlays.
+
+For enterprise handoff, you can later replace or complement it with React.
+
+### Deployment
+
+**Docker Compose + on-prem edge inference**
+This is the right deployment philosophy for retail shelf AI because industry systems commonly use hybrid/on-prem models, and Intel’s retail guidance explicitly notes that edge or near-edge computing is preferable for shelf measurement due to cost, speed, and data-maintenance reasons. 
+
+---
+
+## 3) Why this stack is the most competitive
+
+The research and industry survey point to a clear conclusion:
+
+* Commercial tools already exist for shelf AI, so the bar is high. Trax, Focal Systems, Scandit, and Vispera all focus on shelf visibility and compliance. 
+* In dense shelf settings, YOLOv8-style detectors are the most practical balance of speed and accuracy, and published work shows YOLOv8 beating Deformable DETR for shelf/product detection. 
+* Open datasets like SKU-110K, GroZi-3.2K, GroZi-120, RPC, and synthetic CPGDet-129 make training feasible without needing private retail data. 
+* Hybrid edge/on-prem deployment is realistic for retail because it lowers latency and bandwidth needs. 
+
+So the winning approach is **not** “use the fanciest model.”
+It is:
+
+**YOLOv8 + retrieval-based SKU matching + planogram alignment + simple but strong forecasting + fast alerting + polished dashboard.**
+
+That combination is the best blend of feasibility and impact.
+
+---
+
+## 4) Full system architecture
+
+```mermaid
+flowchart LR
+    A[Store Camera / Video Feed] --> B[Frame Extraction & Preprocessing]
+    B --> C[YOLOv8 Shelf/Product Detector]
+    C --> D[SKU Crop Extraction]
+    D --> E[FAISS SKU Retrieval / Classifier]
+    E --> F[Planogram Compliance Engine]
+    F --> G[Anomaly Scoring]
+    G --> H[Alert Service]
+
+    P[POS / Promo / Weather / Event Data] --> Q[Forecasting Engine]
+    Q --> R[Reorder Point Calculator]
+    R --> H
+
+    F --> S[(PostgreSQL)]
+    Q --> S
+    H --> T[Redis Streams / Queue]
+    T --> U[Notification Worker]
+    U --> V[Dashboard / Mobile / Email]
+
+    S --> W[Streamlit Analytics Dashboard]
+    V --> W
+```
+
+---
+
+## 5) Prototype flow you should design
+
+### Main user flow
+
+1. User selects **store / aisle / shelf**
+2. Uploads a shelf image or sends a live camera frame
+3. System detects products and empty gaps
+4. System compares detections with the expected planogram
+5. System predicts stockout risk using demand forecasting
+6. System creates alerts ranked by revenue impact
+7. Dashboard shows:
+
+   * shelf health score,
+   * compliance score,
+   * stockout risk,
+   * forecast curve,
+   * recommended restock quantity.
+
+---
+
+## 6) Prototype screen design
+
+Build the prototype as a single polished dashboard with these panels:
+
+### Left panel
+
+* Store selector
+* Aisle selector
+* Shelf selector
+* Upload image / live feed button
+
+### Center panel
+
+* Shelf image
+* Bounding boxes for detected products
+* Color-coded overlay:
+
+  * green = correct
+  * yellow = low stock
+  * red = missing / misplacement
+
+### Right panel
+
+* Shelf health score
+* Planogram compliance score
+* Stockout probability
+* Forecasted demand
+* Suggested restock quantity
+
+### Bottom section
+
+* Alert feed
+* Heatmap by aisle and time
+* Compliance trend over time
+
+This is enough for a strong hackathon demo and also looks like something a mall or retail chain could actually use.
+
+---
+
+## 7) How the logic should work internally
+
+### A. Detection layer
+
+* Input: shelf image
+* Output: product boxes, class labels, confidence
+
+### B. SKU identification layer
+
+* Crop each detected product
+* Match to SKU embeddings in FAISS
+* Return SKU ID and confidence
+
+### C. Planogram layer
+
+* Read expected shelf JSON
+* Compare slot-by-slot with detected SKU positions
+* Output:
+
+  * missing
+  * misplaced
+  * unauthorized
+  * price-tag mismatch
+  * compliance score
+
+### D. Forecast layer
+
+* Use historical sales + promotions + weather + events
+* Forecast SKU demand
+* Calculate reorder point and urgency
+
+### E. Alert layer
+
+* Combine current shelf status + future stockout risk
+* Rank by business impact
+* Push to dashboard and notifications
+
+---
+
+## 8) Suggested JSON planogram structure
+
+```json
+{
+  "store_id": "Store123",
+  "aisle": "A2",
+  "shelf_id": "S1",
+  "rows": [
+    {
+      "row_id": 1,
+      "slots": [
+        {"position": 1, "sku": "SKU1001", "expected_facing": 4},
+        {"position": 2, "sku": "SKU1002", "expected_facing": 4}
+      ]
+    },
+    {
+      "row_id": 2,
+      "slots": [
+        {"position": 1, "sku": "SKU2001", "expected_facing": 3},
+        {"position": 2, "sku": "SKU2002", "expected_facing": 3}
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## 9) API design
+
+You only need a small set of clean endpoints:
+
+* `POST /detect` → upload image, get detections
+* `POST /planogram` → upload shelf plan
+* `POST /forecast` → get demand forecast
+* `GET /alerts` → list active alerts
+* `GET /dashboard/summary` → KPI summary
+
+---
+
+## 10) MVP vs stretch goals
+
+### MVP
+
+This is the minimum to complete all requirements properly:
+
+* YOLOv8 shelf detection
+* SKU recognition
+* planogram comparison
+* forecasting
+* alerting
+* dashboard
+
+### Stretch goals
+
+* price-tag OCR
+* live camera stream
+* human feedback loop
+* scenario simulation
+* mobile push notifications
+
+---
+
+## 11) Feasibility verdict
+
+### Highly feasible
+
+Yes — this idea is very feasible for a hackathon because:
+
+* there are usable public datasets for training and validation, including SKU-110K and GroZi variants, plus synthetic retail data sources. 
+* YOLOv8 is practical for dense shelf scenes and runs fast enough for a real demo. 
+* retrieval-based SKU matching is better than trying to classify every future SKU from scratch. 
+* a hybrid edge/on-prem architecture matches real retail constraints. 
+
+### Best strategic choice
+
+For the hackathon, I would not overbuild.
+I would keep the system **tight, visual, and reliable**:
+**YOLOv8s/m + FAISS retrieval + planogram engine + Prophet/LightGBM + Streamlit dashboard + Redis alerts**.
+
+That is the most realistic path to a strong demo and a credible enterprise story.
+
+---
+
+If you want, I’ll turn this into a **complete 6-slide DAU PPT structure** with slide-wise content, titles, and exact bullets you can paste into the template.

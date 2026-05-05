@@ -1,0 +1,14 @@
+{
+  "mae": 1.7577,
+  "rmse": 2.8524,
+  "wmape": "22.79%",
+  "training_skus": 95,
+  "test_skus": 94,
+  "training_rows": 94369,
+  "test_rows": 34404,
+  "model_type": "Prophet + LightGBM Ensemble",
+  "n_estimators": 500,
+  "max_depth": -1,
+  "forecast_horizon_days": 7,
+  "trained_at": "2026-04-11"
+}

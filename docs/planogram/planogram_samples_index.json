@@ -1,0 +1,35 @@
+{
+  "store_id": "Store123",
+  "samples": [
+    {
+      "aisle": "A1",
+      "shelf_id": "S1",
+      "file": "sample_planogram_store123_a1_s1.json"
+    },
+    {
+      "aisle": "A2",
+      "shelf_id": "S1",
+      "file": "sample_planogram_store123_a2_s1.json"
+    },
+    {
+      "aisle": "A2",
+      "shelf_id": "S2",
+      "file": "sample_planogram_store123_a2_s2.json"
+    },
+    {
+      "aisle": "B1",
+      "shelf_id": "S1",
+      "file": "sample_planogram_store123_b1_s1.json"
+    },
+    {
+      "aisle": "B2",
+      "shelf_id": "S2",
+      "file": "sample_planogram_store123_b2_s2.json"
+    },
+    {
+      "aisle": "C1",
+      "shelf_id": "S1",
+      "file": "sample_planogram_store123_c1_s1.json"
+    }
+  ]
+}

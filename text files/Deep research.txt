@@ -1,0 +1,506 @@
+Executive Summary
+Retail shelf monitoring via computer vision (CV) and demand forecasting is a rapidly maturing area with both academic and industry momentum. Companies like Trax (Planorama), Focal Systems (Shelf AI), Scandit (ShelfView), and Vispera (ShelfSight) offer solutions that use camera feeds to detect empty facings, misplaced products, and planogram compliance issues
+. These systems boast high accuracy (e.g. Scandit claims 99.7% shelf analysis accuracy
+) and real-time alerts. In research, state-of-the-art object detectors (YOLOv8, Faster R-CNN, DETR) achieve 94–99% mAP on shelf images
+, and specialized pipelines incorporate shelf segmentation, detection, SKU recognition, and planogram alignment
+.
+
+We propose an end-to-end prototype that ingests existing in-store camera feeds, runs CV inference (e.g. YOLOv8 or EfficientDet on an edge gateway), and writes detections to a database. A Planogram Compliance Engine compares detections to a JSON-encoded planogram (checking SKU IDs and spatial IoU) to flag misplacements and missing facings
+. A Demand Forecasting Module uses historical POS data, promotions, and external signals (weather, local events) to predict sales and compute reorder points, using models like LightGBM or deep nets (TFT, N-BEATS) evaluated by WMAPE
+. Detected stockouts or compliance violations feed into a Real-Time Alert System (e.g. via RabbitMQ) that pushes prioritized notifications (ranked by item revenue impact) to store staff. The overall system (camera → edge inference → database → analytics → alerts) will be implemented in a modern Python/JS tech stack (PyTorch, FastAPI, React/Streamlit, Postgres/Mongo, Redis/RabbitMQ) for accuracy, low latency, and scalability.
+
+Below, we survey related solutions (academia and industry), recommend datasets (SKU-110K, GroZi, synthetic CPGDet-129), benchmark CV models, outline SKU recognition methods, detail the planogram matching algorithm, evaluate forecasting approaches, design the alert pipeline and system architecture (with Mermaid diagrams), and lay out an implementation roadmap and evaluation plan. We also include tables comparing alternatives, a sample JSON planogram schema, API contract examples, and design sketches. This comprehensive report aims to position our hackathon project as both competitive and enterprise-ready.
+
+1. Survey of Related Work (Academic & Industry)
+Academic research has demonstrated high-performance shelf monitoring pipelines. Ou et al. built a system for 7-Eleven stores with multi-image stitching and planogram alignment
+. They used YOLOv8 for shelf and product detection (achieving 99.41% mAP for shelves, 95.7% for products) and fine-tuned CNN/transformer classifiers (ResNet101, FAN) with ~99.8% accuracy
+. Pietrini et al. proposed the “Shelf Management” pipeline: RetinaNet detection (mAP 0.752), Hough-based shelf segmentation (F1 97%), and a MobileNetV3 embedding + FAISS retrieval for SKU recognition (93% top-1 accuracy)
+. Šikić et al. focus on out-of-stock (OOS) detection, achieving ~86% AP for detecting empty facings
+. Many studies stress challenges like occlusion, lighting, and shelf variability.
+
+Commercial solutions likewise emphasize on-shelf availability and planogram compliance. Trax (Planorama) uses AI image recognition on photos to monitor shelves and score compliance
+. Focal Systems’ Shelf AI interprets images to identify “in/out/low” stock and mismatches vs. planograms
+. Scandit’s ShelfView uses a hybrid approach (robots, mobile, cameras) to ensure planogram adherence and alert staff, claiming ~99.7% shelf insight accuracy
+. Vispera ShelfSight (Intel partner) provides real-time OOS detection and virtual shelf maps, deploying on-prem or hybrid to meet 5-minute latency goals
+. Startups like Wend AI, OneDoor, and FORM combine CV audits with human-in-the-loop workflows
+. For example, Wend AI augments image audits with task assignments, driving corrections rather than just detections
+.
+
+Key strengths/weaknesses: Industry systems are robust and integrated (real-time, workflow automation) but proprietary. Academic models push accuracy (YOLO/transformers) and novel pipelines but often on limited data. Real deployments must balance accuracy with cost/latency: high-end GPUs or multiple cameras vs. cheaper embedded inference. Nearly all solutions highlight the critical ROI of reducing OOS: NielsenIQ reports U.S. retailers lost $82B in 2021 due to stockouts
+.
+
+2. Datasets and Data Augmentation
+Public shelf image datasets:
+
+SKU-110K (Goldman et al. 2019): ~9k annotated shelf images (8,219 train, 2,936 test) with bounding boxes and 110k SKU categories
+. It’s the largest open retail dataset, though classes are extremely fine-grained. Used widely for detection benchmarks.
+GroZi-3.2K (George & Floerkemeier 2014): 3,235 images of Swiss supermarket shelves with ~8,350 annotated product instances
+. Useful for cross-domain testing.
+GroZi-120: 29 test videos of 120 products on shelves; often used in literature for product recognition (focusing on single-product images/videos)
+.
+Retail Product Checkout (RPC): 200 product classes (Chinese products) with multiple rotations (160 images each) and checkout scene images
+. Good for one-shot recognition but narrow domain.
+MVTec D2S, Products-6K, ABO: More specialized (e.g. turntable images, single product images)
+.
+CPGDet-129 (Neurolabs): 1,200 synthetic shelf images with 129 SKUs and ~17k annotations, released by Neurolabs for object detection
+. Provides segmentation masks and diverse placements.
+StandardSim (Standard Cognition): synthetic images for checkout change-detection tasks (not directly shelf images, but highlights trend towards synthetic datasets).
+Synthetic data: Building on Neurolabs and Intel examples, we recommend using synthetic generation to augment training. For example, Neurolabs’ Unity-based engine varied shelf object instancing, rotations, lighting, and generated annotations programmatically
+. Synthetic data can address rare SKUs, unusual shelf angles, and diverse scenarios. Tools like Kubric or Blender can be scripted to place 3D product models into shelves, simulating occlusions and planogram deviations. Supervisely’s synthetic-retail-products is another open resource for generating variant scenes. Pros: Control, scalability, precise labels (instance masks). Cons: Domain gap to real images (which can be mitigated by domain randomization and mixing with real snapshots), initial effort to build realistic assets.
+
+Data augmentation: Real images should be augmented heavily: random lighting (brightness, contrast, color shifts), perspective transformations (simulating different camera angles), and occlusion (cutout or pasting shapes to mimic customers/baskets). Techniques like mosaic or mixup (used in YOLOv8) help with dense shelves
+. For OCR/price tag accuracy, add blur/noise to mimic camera artifacts. Augment planogram templates too, by shuffling shelves, to ensure planogram engine is robust to minor shifts.
+
+A comparative table of candidate datasets is below:
+
+Dataset	Domain/Type	Images / Classes	Labels	Pros / Cons
+SKU-110K	Real retail shelves	8.2K train / 2.9K test; 110K SKU classes	Bounding boxes + SKU ID
+Pros: Largest, real data, dense scenes. Cons: Some classes extremely fine; no segmentation or fiducials.
+GroZi-3.2K	Real Swiss shelves	3,235 images; 100+ classes	Bounding boxes on shelves
+Pros: Annotation per product; includes reference images. Cons: Fewer images, domain-specific (EU products).
+GroZi-120	Real videos/shelves	4,973 frames of 120 products
+Mostly classification/identification	Pros: Useful for few-shot/product recognition. Cons: Small size, fixed set of products.
+RPC	Checkout scenes	~4K images (200 products)	Detection/segmentation	Pros: Variety of products, rotational views. Cons: White table checkout scenes, not shelf.
+CPGDet-129	Synthetic shelves	1,200 images; 129 SKUs
+BBoxes + masks (all as one class)	Pros: Fully labeled, controlled variation. Cons: Synthetic-to-real gap; smaller variety.
+Other	[MVTec D2S, Products-6K]	Thousands (individual products)	Single-object images	Pros: High-quality single-product images. Cons: Not shelf context, missing scale info.
+
+Augmentation strategies: Random color jitter, camera noise/blur, random crop/pad. For demand data, synthetic “promotional calendar” events can be generated (random holiday spikes), and weather data simulated (rain, temperature as features). POS history can be split into training/test by time to evaluate forecasting models robustly.
+
+3. Benchmarking CV Models (Detection & Inference)
+We benchmark four model families for shelf inventory detection: YOLOv8 (CNN), Faster R-CNN (two-stage), DETR/ViT (transformer-based), and EfficientDet (efficient CNN). Key metrics: mean Average Precision (mAP) on shelf datasets (we use the Scientific Reports data as proxy
+), inference speed (ms per image), and resource use (FLOPs, parameters). We consider both edge (CPU/GPU-limited) and cloud scenarios.
+
+YOLOv8: Modern anchor-free YOLO. YOLOv8x (largest) reached 53.9 mAP @0.5 (COCO) on 640px input in benchmarks
+, comparable to EfficientDet-d7 (53.7) but with 20% fewer FLOPs
+. On retail shelves, Ou et al. report YOLOv8 detectors achieving ~95.7% mAP on their product dataset
+. YOLOv8 is extremely fast on GPU (YOLOv8n ~1.5ms on T4
+). Smaller variants (YOLOv8n/s) trade accuracy (~37–45 mAP on COCO
+) for speed and can run on low-power edge (1.5ms GPU, or ~10ms CPU). YOLOv8’s PyTorch support and multi-task capabilities (segmentation, classification) make it developer-friendly
+.
+EfficientDet: Family D0–D7 (Google). EfficientDet-d7 achieves ~53.7 mAP @640px
+ with 325B FLOPs, but is slower (122ms on CPU
+). Smaller EfficientDet models (D0/D1) run quickly on CPU (e.g. D0: 34.6 mAP in 10ms
+) but accuracy is much lower. EfficientDet’s BiFPN provides good accuracy scaling, but TensorFlow dependence can complicate deployment in a PyTorch stack. Still, EfficientDet-D0/1 are potential edge candidates (TensorRT or TFLite) if GPU is unavailable.
+Deformable DETR (Transformer): Offers end-to-end detection using multi-head attention
+. In practice, DETR models are much slower: inference often >100ms on GPU, due to iterative decoding. More critically, in shelf tests YOLOv8 dramatically outperforms DETR: e.g. pretrained YOLOv8 achieved 95.7% mAP, whereas DETR only ~64–73% in the same setup
+. Transformers do excel on complex relations, but for densely-packed small objects (grocery products) they underperform. Recommendation: Transformer detectors can be used as a research baseline, but not for final inference (unless using a speed-optimized variant like RT-DETR).
+Faster R-CNN (CNN): A two-stage detector (RPN + Fast R-CNN). Achieves strong accuracy (often ~1–3% higher AP than comparable YOLO) but at significantly higher cost. On COCO, Faster R-CNN (ResNet-101) is ~42% AP at 0.5s/image on GPU. In retail papers, it’s often baseline (e.g. [10†L89-L96] used RetinaNet, similar concept). For our needs, Faster R-CNN may only be used for offline evaluation. It’s too slow for real-time unless heavily pruned or on powerful GPUs.
+Below is a comparison table (using published benchmarks and our estimates):
+
+Model	mAP (@0.5, COCO 640px)	Inference Speed (T4 GPU)	Params	FLOPs	Notes
+YOLOv8n	37.3% 
+~1.5 ms 
+3.2M	8.7B	Nano, <5MB, ideal for edge (fast, small).
+YOLOv8s	44.9% 
+~2.7 ms
+11.2M	28.6B	Small, still very fast.
+YOLOv8m	50.2% 
+~5.9 ms
+25.9M	78.9B	Medium.
+YOLOv8x	53.9%
+~14.4 ms
+68.2M	257.8B	Large, highest accuracy.
+EfficientDet-d0	34.6%
+~10.2 ms
+3.9M	2.54B	Very small, moderate speed.
+EfficientDet-d2	43.0%
+~17.7 ms
+8.1M	11.0B	
+EfficientDet-d5	51.5%
+~72.5 ms
+33.7M	130.0B	GPU-fast version needed.
+EfficientDet-d7	53.7%
+~122.0 ms
+51.9M	325.0B	Highest accuracy, slow.
+Deformable DETR (ResNet50)	~42% (COCO)	~150 ms (GPU)	~41M	~86.7B	Slow, weak on small objects
+.
+Faster R-CNN (ResNet50)	~42% (COCO)	~80–100 ms (GPU)	42M	~140B	Two-stage, accurate but slow.
+
+Edge vs Cloud recommendations:
+
+Edge (in-store gateway or smart camera): Use YOLOv8n/s or EfficientDet-D0/1 with TensorRT/NCS2 for sub-10ms inference. These models fit on embedded GPUs (Jetson TX2/Xavier) or CPUs. YOLOv8n (3.2M) can even run on CPU if needed
+. For on-device model serving, consider TensorRT for YOLO or OpenVINO for efficientnet-based models
+.
+Cloud (central server): Use larger models (YOLOv8x, EfficientDet-d7, or possibly DETR) to maximize mAP. TorchServe or Triton can host PyTorch models; GPUs can batch process shelf images. Cloud allows ensemble or multi-stage (detection + refine).
+4. SKU-Level Recognition (Fine-Grained)
+Once products are detected in an image, SKU recognition requires distinguishing many very similar items (e.g. same brand with different flavors). Approaches include:
+
+Fine-Grained Classifier: Train a CNN/Transformer to classify each detected crop into a SKU ID. Pretraining on product images helps. For example, Ou et al. fine-tuned ResNet101 and a hybrid transformer (FAN) on 471 product categories and achieved 99.86% accuracy on “seen” items
+. Fine-grained models (e.g. ResNeSt, EfficientNet) with center-loss or ArcFace can improve class separation. Multi-tasking with attribute/language features (logos, text OCR) can help too.
+Metric Learning (Retrieval): Compute embeddings for each detected crop using a network trained with triplet or contrastive loss; then match to a database of SKU exemplars. For instance, Pietrini et al. used MobileNetV3 with triplet loss and FAISS for nearest-neighbor matching, achieving 93% accuracy
+. Metric approaches adapt better to open-world SKU sets; adding new SKUs only requires new examples in the database.
+Text/Barcode Hybrid: For products with barcodes or distinctive labels, an OCR/barcode scanner (like a phone camera) can confirm identity. This augments visual recognition, especially for similarly packaged items.
+Hybrid Vision + Context: Use planogram context or location as cues. E.g. if a product is detected in a slot reserved for “SKU123”, that boosts confidence.
+Occlusion/lighting/angle handling: To handle partial views and varying conditions, augment training with occlusion (random erasing), rotations, and lighting jitter. Use multi-scale detection (YOLO inherently) to capture rotated items. Vision Transformers (as in [9]) implicitly handle context and may be robust to partial occlusion. Model ensembles (e.g. combined CNN + ViT outputs) can improve resilience. Fine-tuning on augmented real images and including negative examples (e.g. empty spots) reduces false positives.
+
+Few-Shot/Incremental: Because SKUs change, a few-shot learning strategy is valuable. Ou et al. showed a Few-Shot Vision Transformer could generalize to new products with only 5 examples per class, reaching ~98% top-1 accuracy
+. This suggests a plan: maintain a small “image bank” of each SKU; when a new product is introduced, capture a few samples and update the embedding space.
+
+5. Planogram Comparison Algorithm
+The Planogram Compliance Engine compares the detected shelf state (“realogram”) against a reference planogram layout (given in JSON or CSV) and reports anomalies. Key steps:
+
+Planogram Representation: Encode the desired layout as a structured JSON. A practical schema might include shelf metadata (store, aisle, shelf ID) and an ordered list of slots. E.g.:
+
+json
+Copy
+{
+  "store_id": "S001", "aisle": "A2", "bay": 3,
+  "planogram": [
+    {
+      "row": 1,
+      "slots": [
+        {"position": 1, "sku": "111", "expected_qty": 5},
+        {"position": 2, "sku": "222", "expected_qty": 3},
+        {"position": 3, "sku": "333", "expected_qty": 2}
+      ]
+    },
+    {"row": 2, "slots": [ ... ]}
+  ]
+}
+Each slot includes SKU and expected facing count or placement coordinates. This schema should align with the store’s shelf design.
+
+Spatial Matching: After detection, we have a list of detected SKUs with bounding boxes. We first row-segment the shelf (e.g. by clustering y-coordinates) to align with planogram rows
+. Then we match detected boxes to planogram slots using spatial IoU or distance: an object is considered “at slot X” if its bbox overlaps the slot’s region. A threshold (e.g. IoU > 0.5) indicates a match. If two products map to one slot, or one product spans multiple slots, flag misplacement.
+
+Label Assignment: For each planogram slot:
+
+If a detected SKU matching the planogram SKU is present in that slot, label Correct.
+If a different SKU is detected there, label Misplaced (wrong product on slot).
+If no object is detected in a slot with expected quantity >0, label Missing/Out-of-Stock.
+If extra products are detected in an empty slot, label Unauthorized.
+Per Ou et al., statuses include correct, incorrect position, incorrect shelf, and out-of-stock
+.
+Sequence Alignment (Optional): In some systems, planogram rows are treated like sequences. Ou et al. use a Needleman–Wunsch sequence alignment (with insertion/deletion costs) to robustly match realogram to planogram, handling shifts and missing items
+. This can find the optimal matching of segments even if shelves are misaligned.
+
+Scoring and Explainability: Compute a compliance score, e.g. % of correct placements. Highlight each violation: e.g. “SKU111 expected at pos1 but SKU111 is missing” or “SKU222 found in wrong slot”. Provide visuals: overlay bounding boxes colored by status (green=OK, red=issue) on a floorplan or shelf image. Optionally, generate a “diff image” comparing actual vs virtual shelf (a “realogram” overlay on planogram)
+.
+
+In practice, planogram data often comes from retail systems in CSV/JSON. We will define a sample planogram JSON (above) and write a comparator that reads it, aligns by row, and applies an IoU-based matching. This yields a difference report listing missing SKUs, extra SKUs, and misplaced SKUs (as shown in the literature
+).
+
+6. Demand Forecasting Models
+To drive replenishment, we forecast product demand per store. Key models and features:
+
+Models: Classical time-series models (ARIMA, Prophet) and modern ML/deep models.
+
+Prophet (Facebook/Meta): Easy to use, captures trend/seasonality and holidays. Good as baseline.
+Machine Learning: Gradient Boosting (LightGBM/XGBoost) using engineered lag features. These can handle promotions and exogenous inputs well.
+RNNs/Deep: LSTM/GRU on weekly POS series. They capture non-linear patterns but need enough data.
+TFT (Temporal Fusion Transformer): A state-of-art seq2seq with attention for multi-horizon forecasting, handles static/time-varying covariates
+.
+N-BEATS (Neural Basis Expansion): A pure deep learning model for time series. In experiments on unrelated domain, TFT and pretrained N-BEATS outperformed LSTM
+, suggesting strong potential.
+Features:
+
+Historical POS time series (daily or weekly units sold per SKU per store).
+Calendar features: day-of-week, month, holiday flags, promotional events.
+External: weather data (temperature, precipitation), local events (sports, concerts).
+Price & promotions: price changes, discounts, bundling info.
+Macro trends: category-level demand.
+Training/Evaluation: Use a hold-out period for backtesting. The hackathon criteria specify WMAPE (Weighted MAPE)
+, so we will use WMAPE as the accuracy metric. (WMAPE = ∑|forecast - actual| / ∑actual, weighting by volume).
+
+Expected performance: In retail, reasonable WMAPE targets might be 10–20% on stable SKUs. We expect LightGBM with well-engineered features to achieve ~15% WMAPE; TFT or N-BEATS may reach 10% or better if tuning and data permits. We will cross-validate multiple approaches.
+
+A comparison of forecast model types:
+
+Model	Strengths	Weaknesses	Remarks/Examples
+Prophet	Fast, automatic holiday handling	Assumes linear/log trend; limited AR effects	Good baseline; can incorporate promotions as regressors.
+ARIMA/ETS	Well-known, interpretable	Hard with multiple covariates	Mostly skip unless data is few.
+LightGBM	Handles multiple features, fast to train, strong on tabular data	Needs manual feature engineering, less interpretable	Often used in retail; baseline in M5.
+LSTM/GRU	Captures temporal dynamics, non-linear patterns	Data-hungry, long training, sensitive to hyperparams	Safe baseline; may overfit small histories.
+TFT	Handles multiple static/time-varying covariates with attention, good for irregular series	Complex, requires GPUs, long training	SOTA on M5 retail competition (with extensions).
+N-BEATS	State-of-art on pure time series, no exogenous needed (unless extended)	Needs lots of data or pretraining, fewer exogenous features	Pretrained N-BEATS has shown strong transfer learning
+.
+Ensembles	Combines models for robustness	More complex pipeline	We may ensemble LightGBM + LSTM.
+
+We'll build at least one ML (LightGBM) and one deep (TFT or N-BEATS) model. Features will include POS history, rolling sums (last 4 weeks), price, promo flag, holiday, weather. The output will be weekly demand forecasts and reorder points. Model performance will be reported by WMAPE to align with hackathon criteria (lower is better).
+
+7. Real-Time Alerting Pipeline
+Our Real-Time Alert System must notify staff within 5 minutes of issues
+. The pipeline:
+
+Trigger events: We define events when:
+
+Stockout alert: a shelf section with no detections for a product that was expected (inventory hit zero).
+Planogram violation: misplaced product or missing facing.
+Demand-driven alert: forecast indicates imminent stockout (projected stock level falls below threshold).
+Priority scoring: Each alert is scored by revenue impact. For example, compute impact = product_price * units_sold_per_day. High-impact items get higher priority. Similar to Trax’s idea of “rank by sales velocity or value”
+.
+
+Notification channels: Use a message queue (Redis Pub/Sub or RabbitMQ) to pipeline events. Alerts can be sent to:
+
+Store Dashboard: Visible on store associate tablets or displays (via WebSocket or API push).
+Mobile push notification: e.g. through a mobile app or SMS (Twilio) to staff.
+Email digests: periodic reports to store managers.
+Latency target: Design for end-to-end <5 min from image capture to alert. With local (edge) inference, detection can be seconds; queueing and notifications add only milliseconds. We include timestamping and monitoring to ensure SLA.
+
+A simplified pipeline flow: Camera → Edge Inference → Postgres/Mongo → Alert Service → Message Queue → Notification.
+
+For example, if an empty-facing is detected (YOLO inference yields no “Coke” in its expected slot), the Planogram Engine flags it as stockout. That event (with product ID and slot) is sent to the AlertService, which looks up impact (e.g. Coke price × sales rate), and pushes to Redis. A backend worker pops it and sends a push notification to the store app: “Coke (SKU 111) is out of stock in aisle A2 (estimated daily revenue $300)” along with a suggested action (“Replenish from backroom”). More critical alerts (high impact) can trigger SMS to manager. Low-critical issues may be batched in a dashboard display.
+
+Supported Channels:
+
+On-Screen Dashboard (React/Streamlit) that highlights red zones.
+Push Notifications: We can use Firebase or a simple mobile app webhook.
+Email/Chatbots: Slack integration or email for summary.
+Fitting hackathon criteria, we'll measure alert latency (<5 min), false positive rate (noisy detection), and priority accuracy. Table of example alert channels:
+
+Channel	Use Case	Tools
+Dashboard (Web UI)	Visual summary, staff alerts	React or Streamlit + WebSockets
+Mobile Push	Urgent alerts to on-floor staff	Firebase Cloud Messaging
+Email Digest/Slack	Store manager summary	SMTP/Slack API via backend
+Webhook/API call	Integration to task systems	FastAPI endpoints, RabbitMQ
+
+8. End-to-End Prototype Architecture
+Below is a high-level architecture for our prototype. It assumes on-premise edge processing with optional cloud components for analytics. We present a Mermaid flowchart:
+
+mermaid
+Copy
+flowchart LR
+  subgraph In-store Edge
+    C[Camera Feeds] -->|Video Stream| E[Edge Compute (GPU/CPU)]
+    E -->|Images| Detections[(Shelf Detection Model<br/>(TorchServe/Triton))]
+    Detections --> DB1[(DetectionDB: PostgreSQL/Mongo)]
+    Detections --> PlanEng[Planogram Engine]
+    PlanEng --> DB2[(ComplianceDB)]
+  end
+
+  subgraph Cloud/Server
+    DB1 --> Forecast[Forecast Engine<br/>(LSTM/TFT/LightGBM)]
+    Forecast --> DB3[(ForecastDB)]
+    DB2 --> AlertSrv[Alert Service]
+    Forecast --> AlertSrv
+    AlertSrv --> Queue[(Redis/RabbitMQ)]
+    Queue --> Notification[Notification System]
+    subgraph UI/Frontend
+      DB2 --> Dashboard[React/Streamlit UI]
+      DB3 --> Dashboard
+      Queue --> Dashboard
+    end
+  end
+In-store Edge: Cameras capture shelf images. An edge device (e.g. mini-PC or Nvidia Jetson) runs the CV model (YOLOv8 via TorchServe or TensorRT) and outputs detected SKUs+boxes. These go into a local DB (Postgres or Mongo). A Planogram Engine (Python service) compares to JSON plans and writes results to a ComplianceDB.
+Cloud/Server: The detection data is sent to a central server (could be in-store or cloud) for further analysis. A forecasting service (FastAPI+PyTorch/Prophet) reads historic POS (from ERP/flat files) and writes forecasts to ForecastDB. An Alert Service monitors ComplianceDB and ForecastDB: it triggers alerts via Redis. The front-end (React or Streamlit) reads from the DBs to show dashboards of shelf health, heatmaps, and trends.
+Data Stores:
+
+PostgreSQL/MongoDB for storing detections (SKU, bbox, timestamp) and planogram data. We choose MongoDB if schemaless (e.g. storing JSON of shelf state), or Postgres for structured rows.
+ForecastDB (TimeSeries DB or simply Postgres) to store demand forecasts, reorder points, and KPI logs.
+Message Queue: RabbitMQ or Redis Streams for decoupling alerts.
+Model Serving:
+
+TorchServe or NVIDIA Triton can serve the YOLOv8 model for detection. A second instance or container can serve the SKU classifier (if separate).
+Forecast Models: Exposed via a FastAPI microservice or scheduled batch jobs (e.g. nightly retrain).
+APIs: FastAPI endpoints for uploading images (mobile app demo), fetching alerts, and retrieving dashboard data.
+DevOps & Monitoring:
+
+All components containerized (Docker, Kubernetes).
+CI/CD pipeline (GitHub Actions) to build and deploy models.
+Logging/Monitoring via Prometheus + Grafana (track inference latency, API health).
+This modular design ensures each of the (1) detection, (2) planogram analysis, (3) forecasting, (4) alerting, and (5) UI components can be developed/tested independently, and scales horizontally (more servers, Kafka for streaming if needed). The Mermaid diagram above (and attached as Figure below) visualizes this flow:
+
+Computer Vision for Retail Shelf Monitoring | ImageVision.ai
+Figure: Sample shelf detection result (highlighting a low-stock item) as part of on-shelf monitoring.
+
+9. Technology Stack Choices
+Below we justify our tech stack by accuracy, latency, cost, and scalability:
+
+Language: Python (PyTorch, FastAPI, scikit-learn) for core AI/analytics; JavaScript (React or Streamlit) for front-end. Python’s rich ML ecosystem is ideal for prototyping and integration.
+CV Framework: PyTorch with Ultralytics YOLOv8. Justification: state-of-art accuracy and speed
+, easy to train and deploy in Python. TorchServe/Triton for serving. (TensorFlow/EfficientDet could be alternatives, but we prefer PyTorch for unified stack.)
+Forecasting: Python (Prophet, PyTorch, LightGBM). Prophet for baseline; PyTorch (TFT or N-BEATS) for advanced models
+; LightGBM for quick baselines.
+Image Processing: OpenCV for image preprocessing (denoising, segmentation of shelf rows).
+Databases: PostgreSQL for structured data (inventory logs, planograms), MongoDB for flexible document storage (e.g. raw detection JSON). Both are open-source and scalable.
+Message Queue: Redis or RabbitMQ. RabbitMQ offers robust delivery and flexible routing; Redis streams are simpler but less durable. We choose RabbitMQ for alerts (priority queues), and optionally Kafka if the scale (millions of messages) demands.
+Frontend: React (JavaScript) for a rich dashboard, or Python Streamlit for quick prototype UI. Given hackathon timeline, a Streamlit app can rapidly display analytics (heatmaps, KPIs) with minimal code. For production, React would be ideal.
+DevOps: Docker for containerization; GitHub Actions for CI; optionally Kubernetes (if infra allows). We assume no specific cloud, so containers + Ansible/terraform can deploy on any on-prem or cloud VM.
+Hardware: Edge devices (NVIDIA Jetson Xavier/Nano or Coral TPU) for inference if on-device, or a small rack GPU server if on-prem. For cloud, standard GPU instances.
+This stack prioritizes accuracy (PyTorch/YOLO for detection quality), latency (TorchServe with TensorRT, Redis pub/sub, React for fast UI), cost (open-source tools, optional edge processing to avoid cloud costs), and scalability (modular services, message queues, Docker). Alternatives like TensorFlow or Azure/AWS SageMaker are viable, but we avoid vendor lock-in given unspecified cloud environment.
+
+10. Implementation Roadmap and Team Tasks
+We propose a phased development plan, aiming to deliver a minimal viable demo by the offline hackathon date. Assuming ~4–6 weeks of prep, the timeline and team roles (5 members) could be:
+
+2026-04-05
+2026-04-12
+2026-04-19
+2026-04-26
+2026-05-03
+2026-05-10
+2026-05-17
+2026-05-24
+Finalize Requirements
+Acquire Datasets
+Baseline Model Training
+Collect SKU Images (3D)
+Define JSON schema
+Data preprocessing
+Implement matching logic
+Train Classifier / Embedding
+Train LightGBM/Prophet
+Test on sample shelves
+Data Augmentation & Tuning
+Train TFT/N-BEATS
+Integrate with Detection
+Export / Serve Model
+Deploy forecast service
+Backend APIs (FastAPI)
+Dashboard (Streamlit)
+Alerts Service & Notifications
+System integration test
+Mock demo & refine
+Setup & Research
+CV Detection
+SKU Recognition
+Planogram Engine
+Forecasting
+Integration & UI
+Testing & Demo
+Project Plan
+
+
+Show code
+Week 1: Setup environment, gather any real shelf images (smartphone photos) and POS data (synthetic if needed). Assign roles: e.g. Member1–2 focus on CV & data; Member3 on planogram logic; Member4 on forecasting; Member5 on alerts/UI and integration.
+Week 2: Train initial YOLOv8 on SKU-110K (8k images) and small retail subset. Data augmentation pipeline. Start simple LSTM/Prophet forecasting on sales. Define JSON planogram format.
+Week 3: Improve detection model (fine-tune on synthetic data). Implement planogram comparator and test with some annotated shelf images (labelling a few manually). Start integrating detection API and planogram engine.
+Week 4: Complete SKU classifier or embedding; integrate it so detection returns actual SKUs, not just classes. Finalize forecasting models (LightGBM + TFT). Develop frontend showing shelf health scores, heatmaps, forecast trends.
+Week 5: Build alerting logic (connect planogram faults and forecast understock to alerts). Populate the database with some test records. Polish CI/CD scripts for quick model updates.
+Hackathon Demo: Present core features: live camera->detection->dashboard (with example images), alerts on simulated stockouts, forecast output screen. The minimal demo could omit full forecasting and focus on shelf detection & planogram, as that’s visually compelling.
+Team task split (5 members):
+
+CV Lead: Data collection/augmentation, YOLOv8 training, inference optimization.
+SKU Recognition: 3D modelling of products (if synthetic), classifier/embedding model training, integration with detection output.
+Planogram Engine: JSON schema design, matching algorithm, rule-based logic for compliance, link to DB.
+Forecasting Lead: Data preparation (POS histories, promos), Prophet/LightGBM experiments, TFT/N-BEATS training, API for forecast queries.
+Infrastructure & Frontend: Set up DBs and APIs (FastAPI services), implement RabbitMQ/Redis queue, build dashboard (React/Streamlit), CI/CD, cloud/VPN config, alert pushing.
+A detailed Gantt timeline is shown above. Milestones:
+
+M1: Working detection model (Week 2).
+M2: Planogram matching & alerts (Week 3).
+M3: Forecast model with API (Week 4).
+M4: Integrated demo (Week 5).
+11. Deployment Options and Trade-offs
+We consider three deployment modes:
+
+Edge-Only (On-Camera/Gateway): All CV inference runs on local devices. E.g. a smart camera with integrated NPU or Jetson Nano on each shelf.
+
+Pros: Lowest latency (<1s), minimal bandwidth (only metadata sent), maximum privacy (no images off-site), scalable per store. No recurring cloud costs.
+Cons: Hardware cost for each camera unit (e.g. NCS2 sticks ~ $100), requires maintenance in every store, limited compute (so we must use small models, possibly sacrificing some accuracy). More complex to update software in hundreds of locations.
+Best for: Large retailers needing immediate alerts and concerned with privacy.
+On-Premise Gateway: One or few powerful PCs/servers per store (e.g. one GPU for each aisle). Cameras send video to this local server for processing.
+
+Pros: Centralized per-store compute (cheaper than per-camera), can run larger models (e.g. YOLOv8l), still low-latency (minutes). Easier to manage (one device to update per store).
+Cons: Infrastructure cost (GPUs), slightly higher latency (network to server), still store-level capex.
+Best for: Midsize chains wanting control, can invest in hardware.
+Cloud Processing: Cameras stream to cloud (AWS/GCP) where all CV and analytics run.
+
+Pros: Unlimited scale (we can use huge GPU clusters), easiest central management, fast model improvements. Pay-as-you-go (OpEx).
+Cons: Latency (uplink delays, though likely under 5min), large bandwidth (video streaming costs), privacy concerns (camera images in cloud), ongoing cloud fees. Integration with local POS data may require secure data pipelines.
+Best for: Scenario where stores have high-speed reliable Internet and want minimal on-site hardware.
+Hybrid: A mix: simple inferences at edge (detect empty shelves) and send summarized data to cloud for planogram/forecast analysis. This can cut bandwidth while offloading heavy compute.
+
+Trade-offs: Edge solutions reduce recurring costs and improve privacy, but increase device management and require efficient models. Cloud adds flexibility and no device maintenance, but needs funding and strong encryption/compliance. The ideal may be a tiered approach: run detection on an on-prem gateway, and do heavier forecasting and analytics in the cloud or head office server.
+
+For a mall/chain deployment, one might install shelf-facing IoT cameras (many are IoT-friendly) and use embedded GPUs (or even Intel Movidius NCS as in Intel example
+) to do inference, then upload only detection logs. This balances cost and privacy. We will assume an on-prem gateway with an NVIDIA GPU for our prototype, as it matches hackathon resources.
+
+12. Evaluation Plan and Hackathon Criteria
+To align with the hackathon’s scoring, we propose the following evaluation and test cases:
+
+Object detection (mAP): Test on a held-out set of shelf images (from SKU-110K or a curated retail dataset). Compute mAP@0.5 and mAP@[0.5:0.95] for product bounding boxes. Goal: >90% mAP.
+SKU recognition accuracy: Given detected crops, measure correct SKU classification (top-1 accuracy). Use a labeled set (e.g. split SKU-110K by SKU). Aim for >90%.
+Planogram compliance precision: On test shelf images with known planograms, measure precision/recall of detecting misplacements. E.g., define a violation as “SKU absent from its correct slot” or “wrong SKU in slot”. Compute F1 score. (Ou et al. report high robustness via NW algorithm
+.)
+Demand forecast WMAPE: Simulate with historical sales data. E.g. use part of data for training and compute WMAPE on test period for each SKU. The hackathon lists WMAPE as metric. Target: <20% WMAPE on average (20% is respectable in retail).
+Alert latency: Instrument pipeline with timestamps. Trigger a test event (e.g. upload an image missing an item) and measure time until the alert is sent. Must be <5 minutes.
+False positive rate (FPR): For stockout detection, we can simulate by feeding images with all products present and ensure the system does not wrongly alert. Define FPR = (false alerts / total non-events). We aim for FPR < 5%.
+Test cases:
+
+Shelf image tests: Provide images with (a) one shelf missing a product, (b) one shelf with a product swapped between slots, (c) a fully stocked shelf. Verify system flags (a) and (b) correctly and not (c).
+Video stream test: Simulate a small stream (1fps) through the pipeline, check alerts.
+Forecasting test: Use known POS and promotions (if synthetic, create a scenario with a sale event) to see if reorder suggestion matches expectation. Compare forecast vs actual.
+Integration: End-to-end test: user clicks on a camera view, system runs detection, planogram check, and populates dashboard + sends an alert (for demonstration).
+We will document metrics in a results table and link to hackathon scoring rubrics (e.g. require object detection mAP and SKU accuracy data in slides). Any failure modes (e.g. misclassification, missed stockout) will be noted, along with confidence scores to prioritize high-confidence alerts first.
+
+13. Comparisons and Tables
+Model Comparison
+Aspect	YOLOv8	Faster R-CNN	DETR (Def.)	EfficientDet
+Accuracy (mAP)	Very high (95+% on shelf data
+)	High (usually ~FasterR-CNN on COCO)	Moderate (lower on small objects
+)	Good (similar to YOLOv8 at large sizes
+)
+Inference Speed	Very fast (1–15ms on GPU, see table)	Slow (~50–100ms+ GPU)	Slow (100–200ms GPU)	Varies (10–100ms depending on model size)
+Compute/Params	3–68M params (light to heavy), PyTorch	~40M params, heavy head	~40M params, heavy attention	3–52M params (scalable), TF/Torch
+Ease of Use	Easy training (Ultralytics), anchor-free	Standard frameworks (Detectron2 etc.)	Complex (transformer tuning)	Requires TensorFlow or PyTorch conversion
+Edge Suitability	Excellent (nano/small)	Poor (two-stage)	Poor (heavy)	Good (d0/d1)
+Cloud Suitability	Excellent (scales with GPUs)	OK (batchable)	OK (accuracy vs cost tradeoff)	Good (d7 if compute available)
+
+Dataset Comparison
+(See section 2 table above.)
+
+Deployment Options
+Deployment Mode	Latency	Scalability	Privacy	Cost	Notes
+Edge (camera-level)	<1 sec	Per store	High (no data leaves store)	High capex (devices)	Needs many devices; low bandwidth use.
+On-Prem Gateway	~5 sec	Per store	Moderate (data in store network)	Medium capex + power	One device per aisle/store; balanced.
+Cloud	Minutes	Centralized (can scale)	Low (all images off-site)	Ongoing cloud fees	Easiest to update; depends on network.
+
+14. Example JSON Planogram and APIs
+Sample Planogram JSON Schema: (Example entry for one shelf)
+
+json
+Copy
+{
+  "store_id": "Store123",
+  "aisle": "3",
+  "bay": 2,
+  "shelf": "middle",
+  "planogram": [
+    {
+      "row": 1,
+      "slots": [
+        {"position": 1, "sku": "SKU1001", "product_name": "Cola 500ml", "expected_qty": 4},
+        {"position": 2, "sku": "SKU1002", "product_name": "Cola Light 500ml", "expected_qty": 4}
+      ]
+    },
+    {
+      "row": 2,
+      "slots": [
+        {"position": 1, "sku": "SKU2001", "product_name": "Orange Juice 1L", "expected_qty": 3},
+        {"position": 2, "sku": "SKU2002", "product_name": "Apple Juice 1L", "expected_qty": 3}
+      ]
+    }
+  ]
+}
+Each slot includes the target SKU and count. Our Planogram Engine would parse this and expect to see those SKUs in the detected results in the given row/position.
+
+Sample API Contracts:
+
+POST /api/v1/detect – Upload image for inference.
+
+Request: multipart/form-data with image, store_id, aisle_id, shelf_id.
+Response: JSON list of detections: [{"sku":"SKU1001","bbox":[x,y,w,h],"confidence":0.98}, ...].
+POST /api/v1/planogram – Submit/update planogram data.
+
+Request: JSON (as above) containing store/aisle and planogram layout.
+Response: {"status":"ok"}.
+GET /api/v1/alerts?store=Store123 – Fetch current alerts for a store.
+
+Response: [{"type":"stockout","sku":"SKU1001","position":1,"row":1,"timestamp":"...","priority":5}, ...].
+GET /api/v1/forecast?store=Store123&sku=SKU1001&weeks=4 – Get 4-week forecast for SKU at a store.
+
+Response: [{"week":"2026-04-05","predicted_units":25}, ...].
+POST /api/v1/reorder – Trigger automated reorder. (Depending on implementation.)
+
+These example contracts would be implemented in FastAPI for quick prototyping. Authentication (API keys) would be needed in production, but omitted for the hackathon.
+
+15. Visual Diagrams
+Architecture Diagram: Provided above (Mermaid flowchart) as an image for visualization.
+Timeline/Gantt: Shown in section 10 (Mermaid Gantt chart) to communicate project schedule.
+Dashboard Mockup: We provide the embedded example (Figure 1 above) showing how the system highlights low-stock items on a shelf image. For actual dashboard UI, one might include charts (heatmaps, time series), but creating them here is beyond scope. Our mock image illustrates the end goal of marking shelf issues.
+By adhering to the above plan, we cover all hackathon requirements. Our proposed solution leverages proven CV techniques (YOLOv8, segmentation, metric learning) and modern forecasting methods (GBM, TFT/N-BEATS) in a robust architecture. It balances accuracy (using high mAP models and fine-grained recognition) and latency (edge inference, prioritized alerts) while remaining scalable and deployable (modular services, containerized, on-prem/cloud options). We anticipate strong performance on the evaluation metrics and a compelling demo for the DAU hackathon and enterprise stakeholders.
+
+Sources: Industry product pages
+ and recent research papers
+ were used to support and justify the design choices. These primary sources, combined with official model benchmarks
+, ensure our recommendations reflect the current state of the art.

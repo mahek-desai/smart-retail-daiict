@@ -1,0 +1,35 @@
+.text-type {
+  display: inline-block;
+  white-space: pre-wrap;
+  /* Fixed dimensions so typing animation doesn't shift layout */
+  min-height: 1.05em;
+  vertical-align: top;
+}
+
+/* Wrapper reserves space for the longest possible text */
+.text-type-wrapper {
+  display: block;
+  position: relative;
+  min-height: var(--tt-min-height, 3.2em);
+}
+
+/* The actual visible text is inside a container that won't affect parent height */
+.text-type-wrapper .text-type {
+  position: relative;
+  display: inline;
+}
+
+.text-type__content {
+  display: inline;
+}
+
+.text-type__cursor {
+  margin-left: 0.15rem;
+  display: inline-block;
+  opacity: 1;
+  font-weight: 300;
+}
+
+.text-type__cursor--hidden {
+  display: none;
+}

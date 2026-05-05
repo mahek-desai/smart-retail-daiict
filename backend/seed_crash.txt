@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "<string>", line 8, in test_db
+    await _seed_sample_data()
+  File "C:\Users\shrey\OneDrive\Desktop\DA_Retail-main\backend\main.py", line 528, in _seed_sample_data
+    if not db:
+           ^^
+  File "C:\Users\shrey\AppData\Roaming\Python\Python313\site-packages\pymongo\synchronous\database.py", line 342, in __bool__
+    raise NotImplementedError(
+    ...<3 lines>...
+    )
+NotImplementedError: Database objects do not implement truth value testing or bool(). Please compare with None instead: database is not None
